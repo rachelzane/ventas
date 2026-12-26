@@ -1,0 +1,67 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function owner(uid) { return signedIn() && request.auth.uid == uid; }
+    function admin() { return signedIn() && request.auth.token.admin == true; }
+
+    match /users/{uid} {
+      allow read: if owner(uid) || admin();
+      allow create: if owner(uid)
+        && request.resource.data.keys().hasOnly(['displayName','email','phone','accountType','createdAt'])
+        && request.resource.data.accountType in ['particular','inmobiliaria'];
+      allow update: if owner(uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName','phone']);
+      allow delete: if admin();
+    }
+
+    match /listings/{listingId} {
+      allow read: if resource.data.status == 'published'
+        || (signedIn() && resource.data.sellerId == request.auth.uid)
+        || admin();
+      allow create: if signedIn()
+        && request.resource.data.sellerId == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.keys().hasOnly([
+          'title','description','propertyType','price','municipality','neighborhood',
+          'bedrooms','bathrooms','area','parking','whatsapp','publisherName',
+          'publisherType','sellerId','images','status','featured','createdAt','updatedAt'
+        ])
+        && request.resource.data.title is string
+        && request.resource.data.title.size() >= 8
+        && request.resource.data.title.size() <= 90
+        && request.resource.data.description is string
+        && request.resource.data.description.size() >= 30
+        && request.resource.data.price is number
+        && request.resource.data.price > 0
+        && request.resource.data.propertyType in ['Apartamento','Casa','Habitación','Apartaestudio','Local','Finca']
+        && request.resource.data.municipality in ['Pereira','Dosquebradas','Santa Rosa de Cabal','La Virginia']
+        && request.resource.data.publisherType in ['particular','inmobiliaria']
+        && request.resource.data.images is list
+        && request.resource.data.images.size() <= 6;
+      allow update: if admin()
+        || (signedIn() && resource.data.sellerId == request.auth.uid
+          && request.resource.data.sellerId == resource.data.sellerId
+          && request.resource.data.status == resource.data.status
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'title','description','price','municipality','neighborhood','bedrooms',
+            'bathrooms','area','parking','whatsapp','publisherName','images','updatedAt'
+          ]))
+        || (signedIn() && resource.data.sellerId == request.auth.uid
+          && request.resource.data.sellerId == resource.data.sellerId
+          && resource.data.status == 'published'
+          && request.resource.data.status == 'rented'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt']));
+      allow delete: if admin() || (signedIn() && resource.data.sellerId == request.auth.uid);
+    }
+
+    match /reports/{reportId} {
+      allow create: if signedIn() && request.resource.data.reporterId == request.auth.uid;
+      allow read, update, delete: if admin();
+    }
+    match /favorites/{favoriteId} {
+      allow read, write: if signedIn() && request.resource.data.userId == request.auth.uid;
+    }
+    match /settings/{id} { allow read: if true; allow write: if admin(); }
+  }
+}
